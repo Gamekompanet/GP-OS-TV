@@ -1,0 +1,33 @@
+name: Publish signed GP OS APK
+on:
+  push:
+    branches: [main]
+    paths: ['updates/latest.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: gp-os-release
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(cat updates/latest.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd updates
+          file="GP-OS-$version.apk"
+          sha256sum --check "$file.sha256"
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$bt/apksigner" verify --print-certs "$file" | grep -Fx 'Signer #1 certificate SHA-256 digest: add2aa7160e8c67069beaf69d5868567d4bffadb84d06632f9190968e2959094'
+          info="$("$bt/aapt2" dump badging "$file")"
+          grep -F "package: name='tv.gpos.home'" <<< "$info"
+          grep -F "versionName='$version'" <<< "$info"
+          gh release create "v$version" "$file" "$file.sha256" --target "$GITHUB_SHA" --title "GP OS $version" --notes "Обновление оболочки GP OS для Android TV. С версии 0.0.5 используется новая подпись. Подробности перехода в README."
